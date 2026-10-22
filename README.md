@@ -114,12 +114,14 @@ Standalone, senza WordPress:
 php wp-content/plugins/corsivo-mail/tests/crypto-early-boot.php
 php wp-content/plugins/corsivo-mail/tests/storage-plain-early-boot.php
 php wp-content/plugins/corsivo-mail/tests/schema-current-static.php
+php wp-content/plugins/corsivo-mail/tests/admin-navigation.php
 ```
 
-I primi due dimostrano che cifratura delle credenziali e verifica dello stato storage funzionano early-boot (fail-closed quando non c'è né costante né database, nessun caricamento di `pluggable.php`); il terzo è un controllo statico sul sorgente che impedisce la reintroduzione di installer lazy, del versioning di schema e di qualunque ritorno dei salt WordPress dentro `crypto.php`.
+I primi due dimostrano che cifratura delle credenziali e verifica dello stato storage funzionano early-boot (fail-closed quando non c'è né costante né database, nessun caricamento di `pluggable.php`); `schema-current-static.php` impedisce la reintroduzione di installer lazy, del versioning di schema e di qualunque ritorno dei salt WordPress dentro `crypto.php`; `admin-navigation.php` verifica il gate developer della sola voce Impostazioni e la landing operativa su Email.
 
 ## Configurazione
 
+- **Navigazione amministrativa.** Il menu `Impostazioni` è visibile solo agli utenti con `manage_corsivo_developer_tools`; l'URL diretto continua a usare `manage_options` e il menu principale Mail apre Email, indipendentemente dalla presenza del modulo IMAP.
 - **Account.** SMTP multipli con preset (Gmail, Aruba, OVH, Microsoft 365, Brevo, SendGrid, ecc.), mittente e account predefinito; credenziali cifrate al salvataggio, mai riproposte in chiaro. IMAP opzionale per account.
 - **Coda.** `use_queue`, batch size (default 20), retry massimi (3), pausa tra invii, minuti di lock (10), retention coda (30 giorni) e log (90).
 - **Trasporto.** `wrap_wp_mail` per il wrapping del layout, `disable_sending` come kill switch globale.
@@ -217,6 +219,7 @@ Gli entry point sono: intercettazione `pre_wp_mail`; funzioni PHP pubbliche in `
 | `assets/settings.css` | Layout scoped condiviso dalle isole React e dai fallback server-rendered. |
 | `assets/newsletter-editor.js` | UI editor del blocco newsletter. |
 | `assets/newsletter.js` | Submit e feedback frontend del blocco di iscrizione. |
+| `tests/admin-navigation.php` | Gate standalone della voce Impostazioni e landing del menu principale su Email. |
 | `tests/admin-render.php` | Smoke del rendering delle schermate amministrative. |
 | `tests/editor-assets.php` | Gate statico del bundle editor e assenza di import privati a runtime. |
 | `tests/editor-enqueue-smoke.php` | Smoke del wiring build/fallback, dipendenze, configurazione e RTL. |
@@ -242,3 +245,15 @@ Gli entry point sono: intercettazione `pre_wp_mail`; funzioni PHP pubbliche in `
 | `corsivo-mail-0.23.1.zip` | Artefatto di release della versione indicata, non caricato dal runtime. |
 | `LICENSE` | Testo della licenza GPL-2.0-or-later. |
 | `README.md` | Specifica operativa e mappa del plugin. |
+
+### Contratti di rendering e consegna
+
+I merge tag vengono espansi una sola volta nel template. Il corpo ricevuto da `wp_mail` resta contenuto e non viene interpretato come template. Gli oggetti email usano sostituzioni testuali; i valori HTML ordinari rimangono escaped. Un'integrazione può indicare esplicitamente campi HTML nel contesto con `_html_keys`, per esempio `['fields_html']`: questi valori passano attraverso `wp_kses_post` prima dell'inserimento.
+
+Se PHPMailer conferma la consegna ad almeno un destinatario e restituisce un errore per gli altri, la coda passa a `delivery_unknown` senza reinvio automatico. Il dettaglio segnala la consegna parziale. Quando tutti i destinatari sono rifiutati rimane disponibile il normale retry.
+
+Una ricorrenza mensile impostata al 29, 30 o 31 viene eseguita l'ultimo giorno disponibile nei mesi più corti. I worker HTTP firmati partono su `wp_loaded`, dopo la registrazione di blocchi, post type e integrazioni. `tests/audit-regressions.php` verifica questi contratti senza WordPress avviato, database o rete.
+
+La sincronizzazione IMAP incrementale importa i nuovi UID in ordine, senza saltare i messaggi che superano il batch. Lettura, allegati e cancellazione richiedono la stessa UIDVALIDITY nella lista del browser, nella cache e sul server; una casella ricreata richiede una nuova sincronizzazione prima di operare sui messaggi. `php tests/imap-identity.php` verifica backlog e identità dei messaggi senza connessioni esterne.
+
+Il parser IMAP legge UID, flag e data esclusivamente dai metadati FETCH esterni al contenuto ricevuto. `php tests/imap-fetch-parser.php` verifica risposte con metadati prima o dopo il literal, notifiche intermedie e header contenenti falsi metadati.

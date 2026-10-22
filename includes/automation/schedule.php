@@ -86,7 +86,8 @@ function is_due($config) {
 		return $reached && (int) $now->format('w') === (int) $config['schedule_day'];
 	}
 	if ($frequency === 'monthly') {
-		return $reached && (int) $now->format('j') === (int) $config['schedule_day'];
+		$day = min((int) $now->format('t'), max(1, (int) $config['schedule_day']));
+		return $reached && (int) $now->format('j') === $day;
 	}
 	return false;
 }

@@ -122,7 +122,7 @@ function rest_list($request) {
 	$params[] = $limit;
 	$params[] = $offset;
 	$rows = $wpdb->get_results($wpdb->prepare(
-		"SELECT id, uid, from_name, from_email, to_field, subject, mail_date, seen, message_id, refs
+		"SELECT id, uid, uidvalidity, from_name, from_email, to_field, subject, mail_date, seen, message_id, refs
 		 FROM {$table} WHERE {$where}
 		 ORDER BY mail_date DESC, uid DESC LIMIT %d OFFSET %d",
 		$params
@@ -135,6 +135,7 @@ function rest_delete($request) {
 	global $wpdb;
 	$account_id = sanitize_text_field($request['account'] ?? '');
 	$uid        = (int) ($request['uid'] ?? 0);
+	$uidvalidity = (int) ($request['uidvalidity'] ?? 0);
 	$account    = Accounts\get($account_id);
 
 	if (!Accounts\has_imap($account) || !$uid) {
@@ -145,15 +146,15 @@ function rest_delete($request) {
 	try {
 		$client->connect($account['imap_host'], $account['imap_port'], $account['imap_secure']);
 		$client->login(Accounts\imap_username($account), Accounts\imap_password($account));
-		$client->select('INBOX');
+		select_message_mailbox($client, $account_id, $uid, $uidvalidity);
 		$client->delete_uid($uid);
 		$client->logout();
 	} catch (\Exception $e) {
 		$client->logout();
-		return new \WP_Error('delete_failed', $e->getMessage(), ['status' => 500]);
+		return new \WP_Error('delete_failed', $e->getMessage(), ['status' => $e->getCode() === 409 ? 409 : 500]);
 	}
 
-	$deleted = $wpdb->delete(messages_table(), ['account_id' => $account_id, 'mailbox' => 'INBOX', 'uid' => $uid]);
+	$deleted = $wpdb->delete(messages_table(), ['account_id' => $account_id, 'mailbox' => 'INBOX', 'uid' => $uid, 'uidvalidity' => $uidvalidity]);
 	if ($deleted === false) {
 		\CorsivoMail\Log\audit('imap_message_delete_local_failed', 'failed', ['account_id' => $account_id, 'error_code' => 'database_delete_failed']);
 		return new \WP_Error('local_delete_failed', 'Messaggio eliminato dal server, ma la cache locale non è stata aggiornata.', ['status' => 500]);
@@ -176,6 +177,7 @@ function rest_sync($request) {
 function rest_body($request) {
 	$account_id = sanitize_text_field($request['account'] ?? '');
 	$uid        = (int) ($request['uid'] ?? 0);
+	$uidvalidity = (int) ($request['uidvalidity'] ?? 0);
 	$account    = Accounts\get($account_id);
 
 	if (!Accounts\has_imap($account) || !$uid) {
@@ -186,12 +188,12 @@ function rest_body($request) {
 	try {
 		$client->connect($account['imap_host'], $account['imap_port'], $account['imap_secure']);
 		$client->login(Accounts\imap_username($account), Accounts\imap_password($account));
-		$client->select('INBOX');
+		select_message_mailbox($client, $account_id, $uid, $uidvalidity);
 		$raw = $client->fetch_body($uid);
 		$client->uid_store($uid, '\\Seen');
 		$client->logout();
 
-		mark_seen($account_id, $uid);
+		mark_seen($account_id, $uid, $uidvalidity);
 		$body = extract_body($raw);
 		$body['attachments'] = array_map(function ($attachment, $index) {
 			return [
@@ -204,7 +206,7 @@ function rest_body($request) {
 		return rest_ensure_response($body);
 	} catch (\Exception $e) {
 		$client->logout();
-		return new \WP_Error('body_failed', $e->getMessage(), ['status' => 500]);
+		return new \WP_Error('body_failed', $e->getMessage(), ['status' => $e->getCode() === 409 ? 409 : 500]);
 	}
 }
 
@@ -217,6 +219,7 @@ function download_attachment() {
 
 	$account_id = sanitize_text_field($_GET['account'] ?? '');
 	$uid        = (int) ($_GET['uid'] ?? 0);
+	$uidvalidity = (int) ($_GET['uidvalidity'] ?? 0);
 	$index      = (int) ($_GET['index'] ?? -1);
 	$account    = Accounts\get($account_id);
 
@@ -228,12 +231,12 @@ function download_attachment() {
 	try {
 		$client->connect($account['imap_host'], $account['imap_port'], $account['imap_secure']);
 		$client->login(Accounts\imap_username($account), Accounts\imap_password($account));
-		$client->select('INBOX');
+		select_message_mailbox($client, $account_id, $uid, $uidvalidity);
 		$raw = $client->fetch_body($uid);
 		$client->logout();
 	} catch (\Exception $e) {
 		$client->logout();
-		wp_die(esc_html($e->getMessage()));
+		wp_die(esc_html($e->getMessage()), '', ['response' => $e->getCode() === 409 ? 409 : 500]);
 	}
 
 	$body = extract_body($raw);
@@ -253,9 +256,25 @@ function download_attachment() {
 	exit;
 }
 
-function mark_seen($account_id, $uid) {
+function select_message_mailbox($client, $account_id, $uid, $uidvalidity) {
 	global $wpdb;
-	return $wpdb->update(messages_table(), ['seen' => 1], ['account_id' => $account_id, 'mailbox' => 'INBOX', 'uid' => $uid]);
+	$cached_validity = (int) $wpdb->get_var($wpdb->prepare(
+		"SELECT uidvalidity FROM " . messages_table() . " WHERE account_id = %s AND mailbox = 'INBOX' AND uid = %d LIMIT 1",
+		$account_id,
+		$uid
+	));
+	if ($uidvalidity <= 0 || $cached_validity !== $uidvalidity) {
+		throw new \RuntimeException('Il messaggio non corrisponde alla cache corrente. Sincronizza la casella e riprova.', 409);
+	}
+	$info = $client->select('INBOX');
+	if ((int) ($info['uidvalidity'] ?? 0) !== $uidvalidity) {
+		throw new \RuntimeException('La casella IMAP è cambiata. Sincronizza la casella e riprova.', 409);
+	}
+}
+
+function mark_seen($account_id, $uid, $uidvalidity) {
+	global $wpdb;
+	return $wpdb->update(messages_table(), ['seen' => 1], ['account_id' => $account_id, 'mailbox' => 'INBOX', 'uid' => $uid, 'uidvalidity' => $uidvalidity]);
 }
 
 function extract_body($raw) {

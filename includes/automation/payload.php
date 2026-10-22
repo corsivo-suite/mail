@@ -13,7 +13,7 @@ function render_automation_email($post, $config, $context = []) {
 	$post_id = Template\resolve_post_id($post->ID, TYPE, $context);
 	$render_post = get_post($post_id) ?: $post;
 	$render_config = $post_id === (int) $post->ID ? $config : config($post_id);
-	$subject = Template\apply_merge_tags($render_config['subject'] ?: $render_post->post_title, $context);
+	$subject = Template\apply_merge_tags($render_config['subject'] ?: $render_post->post_title, $context, 'text');
 	$html = Template\render_email_post($render_post->ID, array_merge($context, ['subject' => $subject]));
 
 	return ['subject' => $subject, 'html' => $html, 'post_id' => (int) $render_post->ID];

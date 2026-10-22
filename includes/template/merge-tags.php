@@ -21,18 +21,25 @@ function merge_tags($context = []) {
 	return apply_filters('corsivo_mail_merge_tags', array_merge($tags, $context), $context);
 }
 
-function apply_merge_tags($html, $context = []) {
+function apply_merge_tags($html, $context = [], $format = 'html') {
 	$tags = merge_tags($context);
 	$raw_keys = apply_filters('corsivo_mail_merge_tags_raw_keys', ['content'], $context);
+	$html_keys = array_filter((array) ($context['_html_keys'] ?? []), 'is_string');
 
 	$html = preg_replace('/%7B%7B(.+?)%7D%7D/i', '{{$1}}', $html);
 
-	$html = preg_replace_callback('/\{\{\s*([A-Za-z0-9_:.%\-]+?)\s*\}\}/', function ($matches) use ($tags, $context, $raw_keys) {
+	$html = preg_replace_callback('/\{\{\s*([A-Za-z0-9_:.%\-]+?)\s*\}\}/', function ($matches) use ($tags, $context, $raw_keys, $html_keys, $format) {
 		$raw = urldecode($matches[1]);
 		$key = strtolower($raw);
 
 		if (array_key_exists($key, $tags) && is_scalar($tags[$key])) {
 			$value = (string) $tags[$key];
+			if ($format === 'text') {
+				return $value;
+			}
+			if (in_array($key, $html_keys, true)) {
+				return wp_kses_post($value);
+			}
 			return in_array($key, (array) $raw_keys, true) ? $value : esc_html($value);
 		}
 
@@ -42,7 +49,7 @@ function apply_merge_tags($html, $context = []) {
 				return '';
 			}
 			$value = get_user_meta((int) $context['_user_id'], $meta_key, true);
-			return is_scalar($value) ? esc_html((string) $value) : '';
+			return is_scalar($value) ? ($format === 'text' ? (string) $value : esc_html((string) $value)) : '';
 		}
 
 		return $matches[0];

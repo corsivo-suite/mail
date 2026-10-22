@@ -17,7 +17,7 @@ function cron_endpoint_key() {
 	return $key;
 }
 
-add_action('init', __NAMESPACE__ . '\\maybe_run_cron_endpoint', 1);
+add_action('wp_loaded', __NAMESPACE__ . '\\maybe_run_cron_endpoint');
 function maybe_run_cron_endpoint() {
 	if (!isset($_GET['corsivo_mail_cron'])) {
 		return;

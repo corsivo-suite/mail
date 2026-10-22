@@ -262,6 +262,7 @@ function clear_cron() {
 	wp_clear_scheduled_hook('corsivo_mail_cleanup_queue');
 	wp_clear_scheduled_hook('corsivo_mail_process_automations');
 	wp_clear_scheduled_hook('corsivo_mail_verify_storage');
+	wp_clear_scheduled_hook('corsivo_mail_verify_storage', array('scheduled'));
 }
 
 function cron_schedules($schedules) {

@@ -1,5 +1,10 @@
-= Unreleased — 23/08/2026 =
+= Unreleased — 22/10/2026 =
+* Corretta la sincronizzazione IMAP incrementale per non saltare messaggi quando il backlog supera il batch; lettura, allegati e cancellazione verificano UIDVALIDITY per evitare operazioni su UID riutilizzati.
+* Separati i metadati FETCH dal contenuto dei messaggi, così oggetti e header ricevuti non possono alterare UID, flag o data del messaggio indicizzato.
+* Corretti rimozione account SMTP, espansione ripetuta dei merge tag e reinvii dopo consegna SMTP parziale; aggiunti contratti per HTML esplicito e oggetti testuali.
+* Allineati worker firmato al bootstrap completo, ricorrenze mensili ai mesi corti e cancellazione del cron con argomenti; aggiunti test standalone PHP 8.1/8.4.
 * Rigenerati i bundle contro il package condiviso corrente, includendo il refresh visuale e gli asset RTL; contratti runtime invariati.
+* Nascosta la sola voce Impostazioni agli utenti senza `manage_corsivo_developer_tools`; URL diretto, rendering e capability `manage_options` restano invariati, mentre il menu Mail apre Email.
 
 = 0.23.4 — 21/08/2026 =
 * Editor Gutenberg compilato con wp-scripts e fallback deterministico agli asset classici quando la build non è completa.

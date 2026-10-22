@@ -33,7 +33,12 @@ function sync_account($account_id, $limit = 80) {
 		$info = $client->select('INBOX');
 		$validity_changed = $stored_validity && $stored_validity !== $info['uidvalidity'];
 		$criteria = !$validity_changed && $highest_uid ? 'UID ' . ($highest_uid + 1) . ':*' : 'ALL';
-		$uids = array_slice($client->uid_search($criteria), -max(1, min(500, (int) $limit)));
+		$uids = $client->uid_search($criteria);
+		sort($uids, SORT_NUMERIC);
+		$batch_size = max(1, min(500, (int) $limit));
+		$uids = !$validity_changed && $highest_uid
+			? array_slice(array_values(array_filter($uids, static fn($uid) => $uid > $highest_uid)), 0, $batch_size)
+			: array_slice($uids, -$batch_size);
 		$existing = $validity_changed ? [] : $wpdb->get_col($wpdb->prepare(
 			"SELECT uid FROM {$table} WHERE account_id = %s AND mailbox = 'INBOX'",
 			$account_id

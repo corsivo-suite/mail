@@ -156,28 +156,35 @@ class Client {
 		while (preg_match('/\*\s+(\d+)\s+FETCH\s+\(/i', $response, $m, PREG_OFFSET_CAPTURE, $offset)) {
 			$start = $m[0][1] + strlen($m[0][0]);
 			$seq   = (int) $m[1][0];
+			$line_end = strpos($response, "\r\n", $start);
+			$line_end = $line_end === false ? strlen($response) : $line_end;
+			$metadata = substr($response, $start, $line_end - $start);
+			if (!preg_match('/\{(\d+)\}$/', $metadata, $literal)) {
+				$offset = $line_end + 2;
+				continue;
+			}
+			$literal_start = $line_end + 2;
+			$literal_len = (int) $literal[1];
+			$literal_end = $literal_start + $literal_len;
+			$end = strpos($response, "\r\n", $literal_end);
+			$end = $end === false ? strlen($response) : $end;
+			$metadata .= substr($response, $literal_end, $end - $literal_end);
+			$offset = $end + 2;
 
 			$message = ['seq' => $seq, 'uid' => 0, 'flags' => [], 'internaldate' => '', 'raw' => ''];
 
-			if (preg_match('/UID\s+(\d+)/i', $response, $um, 0, $start)) {
+			if (preg_match('/\bUID\s+(\d+)/i', $metadata, $um)) {
 				$message['uid'] = (int) $um[1];
 			}
-			if (preg_match('/FLAGS\s+\(([^)]*)\)/i', $response, $fm, 0, $start)) {
+			if (preg_match('/\bFLAGS\s+\(([^)]*)\)/i', $metadata, $fm)) {
 				$message['flags'] = preg_split('/\s+/', trim($fm[1]), -1, PREG_SPLIT_NO_EMPTY);
 			}
-			if (preg_match('/INTERNALDATE\s+"([^"]+)"/i', $response, $dm, 0, $start)) {
+			if (preg_match('/\bINTERNALDATE\s+"([^"]+)"/i', $metadata, $dm)) {
 				$message['internaldate'] = $dm[1];
 			}
 
-			if (preg_match('/\{(\d+)\}\r\n/', $response, $lm, PREG_OFFSET_CAPTURE, $start)) {
-				$literal_start         = $lm[0][1] + strlen($lm[0][0]);
-				$literal_len           = (int) $lm[1][0];
-				$message['raw']        = substr($response, $literal_start, $literal_len);
-				$message['headers']    = parse_headers($message['raw']);
-				$offset                = $literal_start + $literal_len;
-			} else {
-				$offset = $start;
-			}
+			$message['raw'] = substr($response, $literal_start, $literal_len);
+			$message['headers'] = parse_headers($message['raw']);
 
 			$messages[$message['uid'] ?: $seq] = $message;
 		}

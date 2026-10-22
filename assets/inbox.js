@@ -21,9 +21,9 @@
 		return ( bytes / ( 1024 * 1024 ) ).toFixed( 1 ) + ' MB';
 	}
 
-	function attachmentUrl( account, uid, index ) {
+	function attachmentUrl( account, uid, uidvalidity, index ) {
 		const config = window.CorsivoMailInbox || {};
-		return ( config.attachmentBase || '' ) + '&account=' + encodeURIComponent( account ) + '&uid=' + encodeURIComponent( uid ) + '&index=' + encodeURIComponent( index );
+		return ( config.attachmentBase || '' ) + '&account=' + encodeURIComponent( account ) + '&uid=' + encodeURIComponent( uid ) + '&uidvalidity=' + encodeURIComponent( uidvalidity ) + '&index=' + encodeURIComponent( index );
 	}
 
 	function getErrorMessage( error, fallback ) {
@@ -359,7 +359,7 @@
 			setBody( null );
 			setBodyError( '' );
 			setLoadingBody( true );
-			apiFetch( { path: '/corsivo/v1/mail/inbox-body?account=' + encodeURIComponent( accountId ) + '&uid=' + encodeURIComponent( message.uid ) } )
+			apiFetch( { path: '/corsivo/v1/mail/inbox-body?account=' + encodeURIComponent( accountId ) + '&uid=' + encodeURIComponent( message.uid ) + '&uidvalidity=' + encodeURIComponent( message.uidvalidity ) } )
 				.then( function ( messageBody ) {
 					if ( ! mounted.current || request !== bodyRequest.current || accountId !== currentAccount.current ) {
 						return;
@@ -393,7 +393,7 @@
 
 		function requestDelete() {
 			if ( selected && ! syncing ) {
-				setDeleteTarget( { account: account, uid: selected.uid } );
+				setDeleteTarget( { account: account, uid: selected.uid, uidvalidity: selected.uidvalidity } );
 			}
 		}
 
@@ -411,7 +411,7 @@
 			setLoadingMore( false );
 			setError( '' );
 
-			return apiFetch( { path: '/corsivo/v1/mail/inbox-delete', method: 'POST', data: { account: target.account, uid: target.uid } } )
+			return apiFetch( { path: '/corsivo/v1/mail/inbox-delete', method: 'POST', data: { account: target.account, uid: target.uid, uidvalidity: target.uidvalidity } } )
 				.then( function () {
 					if ( ! mounted.current || request !== deleteRequest.current || target.account !== currentAccount.current ) {
 						return;
@@ -523,7 +523,7 @@
 						return el( 'a', {
 							className: 'corsivo-mail-inbox__attachment',
 							key: attachment.index,
-							href: attachmentUrl( account, selected.uid, attachment.index ),
+							href: attachmentUrl( account, selected.uid, selected.uidvalidity, attachment.index ),
 						}, attachment.filename + ' (' + formatSize( attachment.size ) + ')' );
 					} )
 				) : null,

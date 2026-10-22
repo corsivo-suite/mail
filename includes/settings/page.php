@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 
 add_action('admin_menu', __NAMESPACE__ . '\\register_menu');
 add_action('admin_menu', __NAMESPACE__ . '\\reorder_menu', 999);
+add_action('admin_menu', __NAMESPACE__ . '\\hide_developer_settings_menu', PHP_INT_MAX);
 add_action('admin_init', __NAMESPACE__ . '\\handle_post');
 add_action('admin_enqueue_scripts', __NAMESPACE__ . '\\enqueue_settings_ui');
 
@@ -155,6 +156,14 @@ function reorder_menu() {
 	if ($reordered) {
 		$submenu['corsivo-mail'] = $reordered;
 	}
+}
+
+function hide_developer_settings_menu() {
+	if (current_user_can('manage_corsivo_developer_tools')) {
+		return;
+	}
+
+	remove_submenu_page('corsivo-mail', 'corsivo-mail');
 }
 
 function current_tab() {
@@ -350,7 +359,7 @@ function save_accounts_post() {
 		if (automation_count_for_account($account_id) > 0) {
 			return new \WP_Error('corsivo_mail_account_in_automation', 'L\'account "' . $account['label'] . '" è ancora assegnato a una o più automazioni: riassegnale prima di rimuoverlo.');
 		}
-		if (Queue\table_exists() && Queue\active_count_for_account($account_id) > 0) {
+		if (Queue\table_exists_named(Queue\table_name()) && Queue\active_count_for_account($account_id) > 0) {
 			return new \WP_Error('corsivo_mail_account_in_queue', 'L\'account "' . $account['label'] . '" ha email in attesa, in lavorazione o fallite: completa o riassegna la coda prima di rimuoverlo.');
 		}
 	}

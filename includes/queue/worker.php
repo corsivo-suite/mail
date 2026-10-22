@@ -439,6 +439,10 @@ function send_row($row) {
 
 	$error = '';
 	$delivery_confirmed = false;
+	$recipient_accepted = false;
+	$transport_mailer = null;
+	$previous_callback = null;
+	$delivery_callback = null;
 	$delivery_token = bin2hex(random_bytes(32));
 	$headers = delivery_probe_headers($headers, $delivery_token);
 	$listener = function ($wp_error) use (&$error) {
@@ -449,10 +453,22 @@ function send_row($row) {
 			$delivery_confirmed = true;
 		}
 	};
-	$strip_probe = function ($phpmailer) use ($delivery_token) {
+	$strip_probe = function ($phpmailer) use ($delivery_token, &$recipient_accepted, &$transport_mailer, &$previous_callback, &$delivery_callback) {
 		if (is_object($phpmailer) && method_exists($phpmailer, 'clearCustomHeader')) {
 			$phpmailer->clearCustomHeader('X-Corsivo-Mail-Delivery', $delivery_token);
 		}
+		if (!is_object($phpmailer) || !property_exists($phpmailer, 'action_function')) {
+			return;
+		}
+		$transport_mailer = $phpmailer;
+		$previous_callback = $phpmailer->action_function;
+		$delivery_callback = static function ($accepted, ...$arguments) use (&$recipient_accepted, $previous_callback) {
+			$recipient_accepted = $recipient_accepted || $accepted === true;
+			if (is_callable($previous_callback)) {
+				call_user_func($previous_callback, $accepted, ...$arguments);
+			}
+		};
+		$phpmailer->action_function = $delivery_callback;
 	};
 	add_action('wp_mail_failed', $listener);
 	add_action('wp_mail_succeeded', $success_listener, PHP_INT_MAX);
@@ -511,14 +527,19 @@ function send_row($row) {
 		remove_action('wp_mail_failed', $listener);
 		remove_action('wp_mail_succeeded', $success_listener, PHP_INT_MAX);
 		remove_action('phpmailer_init', $strip_probe, PHP_INT_MAX);
+		if ($transport_mailer && $transport_mailer->action_function === $delivery_callback) {
+			$transport_mailer->action_function = $previous_callback;
+		}
 	}
 
 	if ($source_guard_deferred) {
 		return false;
 	}
 
-	if ($transport_threw) {
-		$updated = mark_delivery_unknown($row['id'], $lock_token, 'Esito del trasporto non verificabile.');
+	if ($transport_threw || ($sent !== true && $recipient_accepted)) {
+		$updated = mark_delivery_unknown($row['id'], $lock_token, $recipient_accepted
+			? 'Consegna parziale: il trasporto ha accettato il messaggio per almeno un destinatario. Il reinvio automatico è sospeso.'
+			: 'Esito del trasporto non verificabile.');
 		if ($updated !== 1) {
 			\CorsivoMail\Log\audit('queue_lock_lost', 'failed', ['queue_id' => (int) $row['id'], 'error_code' => 'queue_lock_lost']);
 			return false;

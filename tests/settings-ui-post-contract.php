@@ -21,7 +21,14 @@ namespace CorsivoMail\Options {
 }
 
 namespace CorsivoMail\Queue {
-	function table_exists() {
+	function table_name() {
+		return 'wp_corsivo_mail_queue';
+	}
+
+	function table_exists_named($table) {
+		if ($table !== table_name()) {
+			throw new \RuntimeException('Unexpected queue table.');
+		}
 		return (bool) ($GLOBALS['settings_queue_exists'] ?? false);
 	}
 
@@ -188,6 +195,14 @@ namespace {
 	$blocked_result = \CorsivoMail\Settings\save_accounts_post();
 	assert_settings_post(is_wp_error($blocked_result), 'Removing a referenced account remains blocked server-side.');
 	assert_settings_post($blocked_result->get_error_code() === 'corsivo_mail_account_in_automation', 'The automation removal guard keeps its error contract.');
+	$GLOBALS['settings_automation_counts']['account-blocked'] = 0;
+	$GLOBALS['settings_queue_exists'] = true;
+	$GLOBALS['settings_queue_counts']['account-blocked'] = 1;
+	$queued_result = \CorsivoMail\Settings\save_accounts_post();
+	assert_settings_post(is_wp_error($queued_result) && $queued_result->get_error_code() === 'corsivo_mail_account_in_queue', 'Removing an account with active queued mail remains blocked.');
+	$GLOBALS['settings_queue_counts']['account-blocked'] = 0;
+	$removed_result = \CorsivoMail\Settings\save_accounts_post();
+	assert_settings_post(!is_wp_error($removed_result) && $removed_result === [], 'Unused SMTP account can be removed without a missing-function fatal.');
 
 	$GLOBALS['settings_options'][\CorsivoMail\Groups\OPTION] = [[
 		'id' => 'group-a',

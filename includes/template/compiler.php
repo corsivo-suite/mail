@@ -98,7 +98,7 @@ function compile_document($inner_html, $context = []) {
 	$body_background    = !empty($context['outer_bg']) ? $context['outer_bg'] : $base['body_background'];
 	$content_background = !empty($context['content_bg']) ? $context['content_bg'] : $body_background;
 
-	$body = apply_merge_tags($inner_html, $context);
+	$body = $inner_html;
 
 	$width = esc_attr(intval($base['content_width']));
 	$max   = esc_attr($base['content_width']);
