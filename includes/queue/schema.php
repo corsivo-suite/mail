@@ -192,7 +192,7 @@ function guarded_sources_are_valid() {
 			source_guard_required <> 1
 			OR retain_until IS NULL
 			OR retain_until < DATE_ADD(
-				COALESCE(completed_at, sent_at, last_attempt_at, created_at, %s),
+				COALESCE(created_at, %s),
 				INTERVAL 8 DAY
 			)
 		)",
@@ -212,7 +212,7 @@ function lifecycle_is_valid() {
 			OR (status IN ('failed', 'cancelled', 'delivery_unknown') AND sent_at IS NULL AND completed_at IS NOT NULL)
 			OR (status IN ('pending', 'sending', 'transmitting') AND sent_at IS NULL AND completed_at IS NULL)
 		)
-		OR (status = 'pending' AND cancel_requested <> 0)"
+		OR cancel_requested NOT IN (0, 1)"
 	);
 	return $wpdb->last_error === '' && is_numeric($count) && (int) $count === 0;
 }

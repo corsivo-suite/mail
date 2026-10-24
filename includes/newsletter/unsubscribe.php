@@ -63,9 +63,6 @@ function marketing_header_lines($headers) {
 }
 
 function marketing_unsubscribe_preflight($to, $headers = [], $require_headers = false) {
-	if (!Options\get('module_subscriptions')) {
-		return true;
-	}
 	$recipients = normalize_recipients($to);
 	if (count($recipients) !== 1) {
 		return new \WP_Error('corsivo_mail_marketing_recipient_invalid', 'Le email marketing richiedono un solo destinatario.');
@@ -75,11 +72,15 @@ function marketing_unsubscribe_preflight($to, $headers = [], $require_headers = 
 	$has_one_click = false;
 	foreach (marketing_header_lines($headers) as $header) {
 		$header = trim($header);
-		if (preg_match('/^(cc|bcc):/i', $header)) {
+		$header_name = strtolower(trim(explode(':', $header, 2)[0]));
+		if (strpos($header, ':') !== false && in_array($header_name, ['cc', 'bcc'], true)) {
 			return new \WP_Error('corsivo_mail_marketing_copies_unsupported', 'Cc e Bcc non sono consentiti nelle email marketing.');
 		}
 		$has_unsubscribe = $has_unsubscribe || stripos($header, 'List-Unsubscribe:') === 0;
 		$has_one_click = $has_one_click || stripos($header, 'List-Unsubscribe-Post:') === 0;
+	}
+	if (!Options\get('module_subscriptions')) {
+		return true;
 	}
 
 	$user = get_user_by('email', $recipients[0]);
@@ -102,8 +103,7 @@ function block_marketing_without_unsubscribe($short_circuit, $attributes) {
 	if ($short_circuit !== null) {
 		return $short_circuit;
 	}
-	if (($GLOBALS['corsivo_mail_message_type'] ?? 'transactional') !== 'marketing'
-		|| !Options\get('module_subscriptions')) {
+	if (($GLOBALS['corsivo_mail_message_type'] ?? 'transactional') !== 'marketing') {
 		return null;
 	}
 	$attributes = is_array($attributes) ? $attributes : [];
@@ -270,10 +270,18 @@ function normalize_recipients($to) {
 	return array_values(array_unique($out));
 }
 
-function can_receive_marketing($to) {
+function can_receive_marketing($to, $headers = []) {
 	$recipients = normalize_recipients($to);
 	if (count($recipients) !== 1) {
 		return false;
+	}
+	// Copies bypass the single-recipient consent check, including when the
+	// internal subscription module is disabled in favour of Corsivo Newsletter.
+	foreach (marketing_header_lines($headers) as $header) {
+		$header_name = strtolower(trim(explode(':', $header, 2)[0]));
+		if (strpos($header, ':') !== false && in_array($header_name, ['cc', 'bcc'], true)) {
+			return false;
+		}
 	}
 	$email = $recipients[0];
 	$user = get_user_by('email', $email);

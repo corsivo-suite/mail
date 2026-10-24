@@ -133,7 +133,7 @@ function send_rendered($to, $subject, $html, $account_id = '', $headers = [], $m
 		'account_id' => sanitize_text_field($account_id),
 	]);
 	unset($GLOBALS['corsivo_mail_last_send_suppressed']);
-	if ($message_type === 'marketing' && function_exists('CorsivoMail\\Newsletter\\can_receive_marketing') && !\CorsivoMail\Newsletter\can_receive_marketing($to)) {
+	if ($message_type === 'marketing' && function_exists('CorsivoMail\\Newsletter\\can_receive_marketing') && !\CorsivoMail\Newsletter\can_receive_marketing($to, $headers)) {
 		$GLOBALS['corsivo_mail_last_send_suppressed'] = true;
 		\CorsivoMail\Log\record('suppressed', $to, $subject, '', array_merge($log_context, ['event' => 'marketing_suppressed']));
 		return true;

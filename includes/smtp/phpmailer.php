@@ -40,6 +40,21 @@ function configure($phpmailer) {
 		return;
 	}
 
+	$secure = $account['smtp_secure'] === 'ssl' ? PHPMailer::ENCRYPTION_SMTPS
+		: ($account['smtp_secure'] === 'tls' ? PHPMailer::ENCRYPTION_STARTTLS : '');
+	$authenticate = !empty($account['smtp_auth']);
+	$username = $authenticate ? $account['smtp_user'] : '';
+	$password = $authenticate ? Accounts\password($account) : '';
+	// WordPress reuses PHPMailer. A keep-alive connection must never retain the
+	// previous account's authenticated session when the next queue row switches.
+	if ($phpmailer->Host !== $account['smtp_host']
+		|| (int) $phpmailer->Port !== (int) $account['smtp_port']
+		|| $phpmailer->SMTPSecure !== $secure
+		|| (bool) $phpmailer->SMTPAuth !== $authenticate
+		|| $phpmailer->Username !== $username
+		|| $phpmailer->Password !== $password) {
+		$phpmailer->smtpClose();
+	}
 	$phpmailer->isSMTP();
 	$phpmailer->Host = $account['smtp_host'];
 	$phpmailer->Port = (int) $account['smtp_port'];
@@ -47,22 +62,11 @@ function configure($phpmailer) {
 	$phpmailer->Timeout = $timeout;
 	$phpmailer->getSMTPInstance()->Timelimit = $timeout;
 
-	if ($account['smtp_secure'] === 'ssl') {
-		$phpmailer->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
-	} elseif ($account['smtp_secure'] === 'tls') {
-		$phpmailer->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-	} else {
-		$phpmailer->SMTPSecure  = '';
-		$phpmailer->SMTPAutoTLS = false;
-	}
-
-	if (!empty($account['smtp_auth'])) {
-		$phpmailer->SMTPAuth = true;
-		$phpmailer->Username = $account['smtp_user'];
-		$phpmailer->Password = Accounts\password($account);
-	} else {
-		$phpmailer->SMTPAuth = false;
-	}
+	$phpmailer->SMTPSecure = $secure;
+	$phpmailer->SMTPAutoTLS = $secure !== '';
+	$phpmailer->SMTPAuth = $authenticate;
+	$phpmailer->Username = $username;
+	$phpmailer->Password = $password;
 
 	if (!empty($account['from_email'])) {
 		$phpmailer->setFrom($account['from_email'], $account['from_name'] ?: '', false);

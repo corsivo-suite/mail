@@ -106,7 +106,7 @@ function password_reset_title($title, $user_login = '', $user_data = null) {
 	$translated_post = get_post($translated_id) ?: $post;
 	$translated_config = config($translated_post->ID);
 	$subject = $translated_config['subject'] ?: $translated_post->post_title ?: $subject;
-	return \CorsivoMail\Template\apply_merge_tags($subject, $context);
+	return \CorsivoMail\Template\apply_merge_tags($subject, $context, false);
 }
 
 function password_reset_message($message, $key, $user_login, $user_data) {

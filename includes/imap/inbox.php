@@ -122,7 +122,7 @@ function rest_list($request) {
 	$params[] = $limit;
 	$params[] = $offset;
 	$rows = $wpdb->get_results($wpdb->prepare(
-		"SELECT id, uid, from_name, from_email, to_field, subject, mail_date, seen, message_id, refs
+		"SELECT id, uid, uidvalidity, from_name, from_email, to_field, subject, mail_date, seen, message_id, refs
 		 FROM {$table} WHERE {$where}
 		 ORDER BY mail_date DESC, uid DESC LIMIT %d OFFSET %d",
 		$params
@@ -137,7 +137,7 @@ function rest_delete($request) {
 	$uid        = (int) ($request['uid'] ?? 0);
 	$account    = Accounts\get($account_id);
 
-	if (!Accounts\has_imap($account) || !$uid) {
+	if (!Accounts\has_imap($account) || $uid <= 0) {
 		return new \WP_Error('bad_request', 'Parametri non validi.', ['status' => 400]);
 	}
 
@@ -145,7 +145,8 @@ function rest_delete($request) {
 	try {
 		$client->connect($account['imap_host'], $account['imap_port'], $account['imap_secure']);
 		$client->login(Accounts\imap_username($account), Accounts\imap_password($account));
-		$client->select('INBOX');
+		$info = $client->select('INBOX');
+		assert_message_identity($account_id, $uid, $info['uidvalidity'], $request['uidvalidity'] ?? null);
 		$client->delete_uid($uid);
 		$client->logout();
 	} catch (\Exception $e) {
@@ -178,7 +179,7 @@ function rest_body($request) {
 	$uid        = (int) ($request['uid'] ?? 0);
 	$account    = Accounts\get($account_id);
 
-	if (!Accounts\has_imap($account) || !$uid) {
+	if (!Accounts\has_imap($account) || $uid <= 0) {
 		return new \WP_Error('bad_request', 'Parametri non validi.', ['status' => 400]);
 	}
 
@@ -186,7 +187,8 @@ function rest_body($request) {
 	try {
 		$client->connect($account['imap_host'], $account['imap_port'], $account['imap_secure']);
 		$client->login(Accounts\imap_username($account), Accounts\imap_password($account));
-		$client->select('INBOX');
+		$info = $client->select('INBOX');
+		assert_message_identity($account_id, $uid, $info['uidvalidity'], $request['uidvalidity'] ?? null);
 		$raw = $client->fetch_body($uid);
 		$client->uid_store($uid, '\\Seen');
 		$client->logout();
@@ -220,7 +222,7 @@ function download_attachment() {
 	$index      = (int) ($_GET['index'] ?? -1);
 	$account    = Accounts\get($account_id);
 
-	if (!Accounts\has_imap($account) || !$uid || $index < 0) {
+	if (!Accounts\has_imap($account) || $uid <= 0 || $index < 0) {
 		wp_die('Parametri non validi.');
 	}
 
@@ -228,7 +230,8 @@ function download_attachment() {
 	try {
 		$client->connect($account['imap_host'], $account['imap_port'], $account['imap_secure']);
 		$client->login(Accounts\imap_username($account), Accounts\imap_password($account));
-		$client->select('INBOX');
+		$info = $client->select('INBOX');
+		assert_message_identity($account_id, $uid, $info['uidvalidity'], $_GET['uidvalidity'] ?? null);
 		$raw = $client->fetch_body($uid);
 		$client->logout();
 	} catch (\Exception $e) {
@@ -258,6 +261,20 @@ function mark_seen($account_id, $uid) {
 	return $wpdb->update(messages_table(), ['seen' => 1], ['account_id' => $account_id, 'mailbox' => 'INBOX', 'uid' => $uid]);
 }
 
+function assert_message_identity($account_id, $uid, $server_validity, $requested_validity = null) {
+	global $wpdb;
+	$table = messages_table();
+	$stored_validity = (int) $wpdb->get_var($wpdb->prepare(
+		"SELECT uidvalidity FROM {$table} WHERE account_id = %s AND mailbox = 'INBOX' AND uid = %d",
+		$account_id,
+		$uid
+	));
+	if ($stored_validity <= 0 || $stored_validity !== (int) $server_validity
+		|| ($requested_validity !== null && (int) $requested_validity !== $stored_validity)) {
+		throw new \RuntimeException('La casella IMAP è cambiata. Sincronizza e riapri il messaggio.');
+	}
+}
+
 function extract_body($raw) {
 	if (strlen((string) $raw) > 25 * MB_IN_BYTES) {
 		throw new \RuntimeException('Messaggio oltre il limite consentito.');
@@ -280,13 +297,17 @@ function parse_part($raw, &$result, $depth = 0) {
 
 	if (strpos($ctype, 'multipart/') === 0) {
 		if (preg_match('/boundary="?([^";]+)"?/i', $headers['content-type'], $bm)) {
-			$segments = explode('--' . $bm[1], $body);
-			foreach ($segments as $segment) {
-				$segment = trim($segment, "\r\n");
-				if ($segment === '' || $segment === '--') {
-					continue;
+			$pattern = '/(?:\A|\r\n|\n)--' . preg_quote($bm[1], '/') . '(--)?[ \t]*(?:\r\n|\n|\z)/';
+			preg_match_all($pattern, $body, $boundaries, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+			$part_start = null;
+			foreach ($boundaries as $boundary) {
+				if ($part_start !== null) {
+					parse_part(substr($body, $part_start, $boundary[0][1] - $part_start), $result, $depth + 1);
 				}
-				parse_part($segment, $result, $depth + 1);
+				if (!empty($boundary[1][0])) {
+					break;
+				}
+				$part_start = $boundary[0][1] + strlen($boundary[0][0]);
 			}
 		}
 		return;
@@ -294,7 +315,7 @@ function parse_part($raw, &$result, $depth = 0) {
 
 	$disposition = strtolower($headers['content-disposition'] ?? '');
 	$filename    = part_filename($headers);
-	if (strpos($disposition, 'attachment') === 0 || ($filename !== '' && strpos($ctype, 'text/') !== 0)) {
+	if (strpos($disposition, 'attachment') === 0 || $filename !== '') {
 		$data = decode_transfer($body, strtolower($headers['content-transfer-encoding'] ?? ''));
 		$result['attachments'][] = [
 			'filename' => $filename !== '' ? $filename : 'allegato-' . (count($result['attachments']) + 1),
@@ -320,9 +341,8 @@ function parse_part($raw, &$result, $depth = 0) {
 }
 
 function split_message($raw) {
-	$raw   = preg_replace('/\r\n/', "\n", $raw);
-	$split = preg_split('/\n\n/', $raw, 2);
-	$head  = parse_part_headers($split[0]);
+	$split = preg_split('/\r?\n\r?\n/', $raw, 2);
+	$head  = parse_part_headers(str_replace("\r\n", "\n", $split[0]));
 	$body  = $split[1] ?? '';
 	return [$head, $body];
 }

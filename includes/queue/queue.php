@@ -79,6 +79,13 @@ function enqueue($args) {
 		}
 	}
 
+	if (in_array($source_type, guarded_source_types(), true)) {
+		$minimum_retention = (new \DateTimeImmutable($now, wp_timezone()))->modify('+8 days')->format('Y-m-d H:i:s');
+		if ($retain_until < $minimum_retention) {
+			return new \WP_Error('corsivo_mail_queue_source_policy_invalid', 'La sorgente email richiede almeno otto giorni di retention.');
+		}
+	}
+
 	try {
 		$body = (string) ($args['message'] ?? '');
 		$headers = encode_json($args['headers'] ?? []);
@@ -501,6 +508,9 @@ function cleanup($days) {
 			$protected_sources[$source_type] = max($base_days, (int) $minimum_days);
 		}
 	}
+	foreach (guarded_source_types() as $source_type) {
+		$protected_sources[$source_type] = max($base_days, 8, $protected_sources[$source_type] ?? 0);
+	}
 	$total = 0;
 	$delete_batches = static function ($sql, $params) use ($wpdb, &$total) {
 		for ($batch = 0; $batch < 20; $batch++) {
@@ -846,6 +856,20 @@ function decode_body($stored) {
 }
 
 function encode_json($value) {
+	// pre_wp_mail runs before WordPress normalizes its string/list arguments.
+	// Persist arrays even for empty headers, otherwise the worker and storage
+	// integrity check reject the JSON scalar instead of delivering the message.
+	if (is_string($value)) {
+		$value = preg_split('/\r\n|\r|\n/', $value, -1, PREG_SPLIT_NO_EMPTY);
+	}
+	if (!is_array($value)) {
+		throw new \InvalidArgumentException('Il payload email deve essere una stringa o un elenco.');
+	}
+	foreach ($value as $item) {
+		if (!is_string($item)) {
+			throw new \InvalidArgumentException('Gli elementi del payload email devono essere stringhe.');
+		}
+	}
 	$encoded = wp_json_encode($value);
 	if ($encoded === false) {
 		throw new \RuntimeException('Serializzazione del payload email non riuscita.');

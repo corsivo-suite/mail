@@ -202,6 +202,19 @@ function normalize_column_type($type) {
 	return preg_replace('/\b(tinyint|smallint|mediumint|int|bigint)\(\d+\)/', '$1', $type);
 }
 
+function normalize_column_default($default, $mariadb = false) {
+	if ($default === null || ($mariadb && $default === 'NULL')) {
+		return null;
+	}
+	$default = (string) $default;
+	// MariaDB quotes literals in information_schema to distinguish expressions.
+	// MySQL already returns literal values, so its quotes must be preserved.
+	if ($mariadb && strlen($default) >= 2 && $default[0] === "'" && substr($default, -1) === "'") {
+		return str_replace("''", "'", substr($default, 1, -1));
+	}
+	return $default;
+}
+
 function storage_charset() {
 	global $wpdb;
 	return strtolower(trim((string) ($wpdb->charset ?? '')));
@@ -421,11 +434,12 @@ function schema_snapshot($table = null) {
 	}
 
 	$columns = array();
+	$mariadb = stripos($wpdb->db_server_info(), 'MariaDB') !== false;
 	foreach ($column_rows as $row) {
 		$columns[(string) $row['COLUMN_NAME']] = column_definition(
 			$row['COLUMN_TYPE'],
 			strtoupper((string) $row['IS_NULLABLE']) === 'YES',
-			$row['COLUMN_DEFAULT'],
+			normalize_column_default($row['COLUMN_DEFAULT'], $mariadb),
 			$row['EXTRA'],
 			array(
 				'charset' => $row['CHARACTER_SET_NAME'],

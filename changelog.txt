@@ -1,4 +1,14 @@
-= Unreleased — 23/08/2026 =
+= Unreleased — 25/10/2026 =
+* Corretta l'attivazione su MariaDB normalizzando i default delle colonne senza confondere valori letterali, espressioni e NULL.
+* Normalizzati gli header e gli allegati stringa prima dell'accodamento; rifiutati payload strutturati non validi.
+* Isolate le sessioni SMTP persistenti quando cambiano account o credenziali; ripristinati stato TLS e autenticazione.
+* Bloccate copie Cc/Bcc negli invii marketing anche con audience esterna e nel controllo finale prima del trasporto.
+* Garantiti almeno otto giorni di retention delle sorgenti protette anche dopo la conclusione dell'invio; validati i fence di cancellazione pendenti.
+* Corretto il parsing IMAP FETCH e MIME, preservati allegati binari e backlog incrementale; verificata UIDVALIDITY nelle azioni inbox.
+* Ripristinato lo stato di caricamento dell'inbox quando una ricerca interrompe l'apertura di un messaggio; aggiornato il bundle distribuito.
+* Ripristinati contenuti e annidamento delle liste Gutenberg moderne; merge tag degli oggetti email espansi come testo.
+* Aggiunte regressioni standalone e su database per storage, lifecycle, coda, SMTP, marketing, IMAP e template.
+* Fissati i terminatori LF dei file JavaScript/CSS per rendere riproducibili i controlli lint anche su Windows.
 * Rigenerati i bundle contro il package condiviso corrente, includendo il refresh visuale e gli asset RTL; contratti runtime invariati.
 
 = 0.23.4 — 21/08/2026 =
