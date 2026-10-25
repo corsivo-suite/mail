@@ -99,13 +99,19 @@ class Client {
 		$fields   = 'FROM TO CC SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES';
 		$response = $this->command('UID FETCH ' . $set . ' (UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (' . $fields . ')])');
 
-		return $this->parse_fetch($response);
+		$messages = $this->parse_fetch($response);
+		return array_filter($messages, function ($message) use ($uids) {
+			return $message['has_literal'] && in_array($message['uid'], array_map('intval', $uids), true);
+		});
 	}
 
 	public function fetch_body($uid) {
-		$response = $this->command('UID FETCH ' . (int) $uid . ' (BODY.PEEK[])');
+		$response = $this->command('UID FETCH ' . (int) $uid . ' (UID BODY.PEEK[])');
 		$parsed   = $this->parse_fetch($response);
-		return $parsed ? reset($parsed)['raw'] : '';
+		if (empty($parsed[(int) $uid]['has_literal'])) {
+			throw new \RuntimeException('Il messaggio IMAP richiesto non è più disponibile.');
+		}
+		return $parsed[(int) $uid]['raw'];
 	}
 
 	public function uid_store($uid, $flags) {
@@ -156,22 +162,47 @@ class Client {
 		while (preg_match('/\*\s+(\d+)\s+FETCH\s+\(/i', $response, $m, PREG_OFFSET_CAPTURE, $offset)) {
 			$start = $m[0][1] + strlen($m[0][0]);
 			$seq   = (int) $m[1][0];
-			$line_end = strpos($response, "\r\n", $start);
-			$line_end = $line_end === false ? strlen($response) : $line_end;
-			$metadata = substr($response, $start, $line_end - $start);
-			if (!preg_match('/\{(\d+)\}$/', $metadata, $literal)) {
-				$offset = $line_end + 2;
-				continue;
-			}
-			$literal_start = $line_end + 2;
-			$literal_len = (int) $literal[1];
-			$literal_end = $literal_start + $literal_len;
-			$end = strpos($response, "\r\n", $literal_end);
-			$end = $end === false ? strlen($response) : $end;
-			$metadata .= substr($response, $literal_end, $end - $literal_end);
-			$offset = $end + 2;
 
-			$message = ['seq' => $seq, 'uid' => 0, 'flags' => [], 'internaldate' => '', 'raw' => ''];
+			$message = ['seq' => $seq, 'uid' => 0, 'flags' => [], 'internaldate' => '', 'raw' => '', 'has_literal' => false];
+			$metadata = '';
+			$depth = 1;
+			$quoted = false;
+			$length = strlen($response);
+			for ($offset = $start; $offset < $length && $depth > 0; $offset++) {
+				$character = $response[$offset];
+				if ($quoted) {
+					$metadata .= $character;
+					if ($character === '\\' && $offset + 1 < $length) {
+						$metadata .= $response[++$offset];
+					} elseif ($character === '"') {
+						$quoted = false;
+					}
+					continue;
+				}
+				if ($character === '{' && preg_match('/\G\{(\d+)\}\r\n/', $response, $literal, 0, $offset)) {
+					$literal_start = $offset + strlen($literal[0]);
+					$literal_length = (int) $literal[1];
+					if ($literal_length > $length - $literal_start) {
+						throw new \RuntimeException('Literal IMAP incompleto.');
+					}
+					$message['raw'] = substr($response, $literal_start, $literal_length);
+					$message['has_literal'] = true;
+					$metadata .= ' ';
+					$offset = $literal_start + $literal_length - 1;
+					continue;
+				}
+				if ($character === '"') {
+					$quoted = true;
+				} elseif ($character === '(') {
+					$depth++;
+				} elseif ($character === ')') {
+					$depth--;
+				}
+				$metadata .= $character;
+			}
+			if ($depth !== 0) {
+				throw new \RuntimeException('Risposta FETCH IMAP incompleta.');
+			}
 
 			if (preg_match('/\bUID\s+(\d+)/i', $metadata, $um)) {
 				$message['uid'] = (int) $um[1];
@@ -182,11 +213,12 @@ class Client {
 			if (preg_match('/\bINTERNALDATE\s+"([^"]+)"/i', $metadata, $dm)) {
 				$message['internaldate'] = $dm[1];
 			}
-
-			$message['raw'] = substr($response, $literal_start, $literal_len);
-			$message['headers'] = parse_headers($message['raw']);
-
-			$messages[$message['uid'] ?: $seq] = $message;
+			if ($message['has_literal']) {
+				$message['headers'] = parse_headers($message['raw']);
+			}
+			if ($message['uid'] > 0 && ($message['has_literal'] || !isset($messages[$message['uid']]))) {
+				$messages[$message['uid']] = $message;
+			}
 		}
 
 		return $messages;
@@ -195,8 +227,14 @@ class Client {
 	private function command($command) {
 		$this->tag++;
 		$label = 'A' . str_pad($this->tag, 4, '0', STR_PAD_LEFT);
-		if (fwrite($this->socket, $label . ' ' . $command . "\r\n") === false) {
-			throw new \RuntimeException('Scrittura sulla connessione IMAP fallita.');
+		$data = $label . ' ' . $command . "\r\n";
+		$written = 0;
+		while ($written < strlen($data)) {
+			$bytes = fwrite($this->socket, substr($data, $written));
+			if ($bytes === false || $bytes === 0) {
+				throw new \RuntimeException('Scrittura sulla connessione IMAP fallita.');
+			}
+			$written += $bytes;
 		}
 		return $this->read_response($label);
 	}
@@ -205,14 +243,18 @@ class Client {
 		$data = '';
 
 		while (true) {
-			$line = fgets($this->socket);
+			$remaining = $this->max_response_bytes - strlen($data);
+			if ($remaining <= 0) {
+				throw new \RuntimeException('Risposta IMAP oltre il limite consentito.');
+			}
+			$line = fgets($this->socket, $remaining + 1);
 			if ($line === false) {
 				$meta = stream_get_meta_data($this->socket);
 				throw new \Exception($meta['timed_out'] ? 'Timeout IMAP' : 'Connessione IMAP interrotta');
 			}
 			$data .= $line;
-			if (strlen($data) > $this->max_response_bytes) {
-				throw new \RuntimeException('Risposta IMAP oltre il limite consentito.');
+			if (substr($line, -1) !== "\n") {
+				throw new \RuntimeException('Risposta IMAP incompleta o oltre il limite consentito.');
 			}
 
 			if (preg_match('/\{(\d+)\}\r\n$/', $line, $m)) {
@@ -248,6 +290,9 @@ class Client {
 	}
 
 	private function quote($string) {
+		if (preg_match('/[\x00\r\n]/', (string) $string)) {
+			throw new \InvalidArgumentException('Il parametro IMAP contiene caratteri di controllo non consentiti.');
+		}
 		return '"' . addcslashes($string, '"\\') . '"';
 	}
 }

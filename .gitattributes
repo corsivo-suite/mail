@@ -1,0 +1,3 @@
+# The JavaScript/CSS linters require LF, including on Windows checkouts.
+*.js text eol=lf
+*.css text eol=lf

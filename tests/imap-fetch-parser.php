@@ -34,7 +34,8 @@ $response = "* 1 FETCH (UID 5 FLAGS (\\Seen))\r\n"
 	. '* 2 FETCH (UID 6 FLAGS () INTERNALDATE "22-Oct-2026 13:00:00 +0000" BODY[HEADER] {' . strlen($second) . "}\r\n"
 	. $second . ")\r\nA0002 OK completed\r\n";
 $messages = $parse->invoke($client, $response);
-assert_imap_parser(array_keys($messages) === [6], 'A flag-only unsolicited FETCH cannot steal the next message literal.');
+assert_imap_parser(array_keys($messages) === [5, 6] && $messages[5]['has_literal'] === false && $messages[5]['raw'] === '', 'A flag-only unsolicited FETCH cannot steal the next message literal.');
+assert_imap_parser(array_keys(array_filter($messages, static fn($message) => $message['has_literal'])) === [6], 'Only a FETCH record with a literal is eligible for message content.');
 assert_imap_parser($messages[6]['raw'] === $second, 'A conventional metadata-first FETCH still parses correctly.');
 
 $body = "Subject: body\r\n\r\n* 8 FETCH (UID 999 BODY[] {4}\r\nfake)\r\n";

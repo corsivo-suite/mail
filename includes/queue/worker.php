@@ -384,7 +384,7 @@ function send_row($row) {
 	}
 
 	$message_type = ($row['message_type'] ?? 'transactional') === 'marketing' ? 'marketing' : 'transactional';
-	if ($message_type === 'marketing' && function_exists('CorsivoMail\\Newsletter\\can_receive_marketing') && !\CorsivoMail\Newsletter\can_receive_marketing($to)) {
+	if ($message_type === 'marketing' && function_exists('CorsivoMail\\Newsletter\\can_receive_marketing') && !\CorsivoMail\Newsletter\can_receive_marketing($to, $headers)) {
 		$multi_recipient = function_exists('CorsivoMail\\Newsletter\\normalize_recipients') && count(\CorsivoMail\Newsletter\normalize_recipients($to)) !== 1;
 		$updated = $multi_recipient
 			? mark_suppressed($row['id'], $lock_token, 'Invio marketing multi-destinatario non supportato: usa un destinatario per messaggio.', 'marketing_multi_recipient')

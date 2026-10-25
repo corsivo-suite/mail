@@ -258,7 +258,9 @@ function render_one($block, $context) {
 		case 'core/separator':
 			return render_separator($block);
 		case 'core/list':
-			return render_list($block);
+			return render_list($block, $context);
+		case 'core/list-item':
+			return render_list_item($block, $context);
 		case 'core/social-links':
 			return render_passthrough($block);
 		default:
@@ -410,13 +412,32 @@ function render_separator($block) {
 	return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:16px 0;"><div style="border-top:1px solid ' . esc_attr($color) . ';font-size:1px;line-height:1px;">&nbsp;</div></td></tr></table>';
 }
 
-function render_list($block) {
+function render_list($block, $context = []) {
 	$base    = base_styles();
 	$ordered = !empty($block['attrs']['ordered']);
 	$tag     = $ordered ? 'ol' : 'ul';
 	$content = inner_html($block);
+	if (!empty($block['innerBlocks'])) {
+		$content = compile_blocks($block['innerBlocks'], $context);
+	}
+	$attributes = '';
+	if ($ordered && isset($block['attrs']['start'])) {
+		$attributes .= ' start="' . (int) $block['attrs']['start'] . '"';
+	}
+	if ($ordered && !empty($block['attrs']['reversed'])) {
+		$attributes .= ' reversed';
+	}
 
-	return '<' . $tag . ' style="margin:0 0 16px;padding-left:24px;font-size:' . esc_attr($base['font_size']) . ';line-height:' . esc_attr($base['line_height']) . ';">' . style_links($content) . '</' . $tag . '>';
+	return '<' . $tag . $attributes . ' style="margin:0 0 16px;padding-left:24px;font-size:' . esc_attr($base['font_size']) . ';line-height:' . esc_attr($base['line_height']) . ';">' . style_links($content) . '</' . $tag . '>';
+}
+
+function render_list_item($block, $context = []) {
+	$html = '';
+	$index = 0;
+	foreach ($block['innerContent'] ?? [$block['innerHTML'] ?? ''] as $fragment) {
+		$html .= is_string($fragment) ? $fragment : render_one($block['innerBlocks'][$index++], $context);
+	}
+	return '<li>' . style_links(inner_html(['innerHTML' => $html])) . '</li>';
 }
 
 function render_passthrough($block) {

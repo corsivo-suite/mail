@@ -138,7 +138,7 @@ function rest_delete($request) {
 	$uidvalidity = (int) ($request['uidvalidity'] ?? 0);
 	$account    = Accounts\get($account_id);
 
-	if (!Accounts\has_imap($account) || !$uid) {
+	if (!Accounts\has_imap($account) || $uid <= 0) {
 		return new \WP_Error('bad_request', 'Parametri non validi.', ['status' => 400]);
 	}
 
@@ -180,7 +180,7 @@ function rest_body($request) {
 	$uidvalidity = (int) ($request['uidvalidity'] ?? 0);
 	$account    = Accounts\get($account_id);
 
-	if (!Accounts\has_imap($account) || !$uid) {
+	if (!Accounts\has_imap($account) || $uid <= 0) {
 		return new \WP_Error('bad_request', 'Parametri non validi.', ['status' => 400]);
 	}
 
@@ -223,7 +223,7 @@ function download_attachment() {
 	$index      = (int) ($_GET['index'] ?? -1);
 	$account    = Accounts\get($account_id);
 
-	if (!Accounts\has_imap($account) || !$uid || $index < 0) {
+	if (!Accounts\has_imap($account) || $uid <= 0 || $index < 0) {
 		wp_die('Parametri non validi.');
 	}
 
@@ -257,24 +257,30 @@ function download_attachment() {
 }
 
 function select_message_mailbox($client, $account_id, $uid, $uidvalidity) {
-	global $wpdb;
-	$cached_validity = (int) $wpdb->get_var($wpdb->prepare(
-		"SELECT uidvalidity FROM " . messages_table() . " WHERE account_id = %s AND mailbox = 'INBOX' AND uid = %d LIMIT 1",
-		$account_id,
-		$uid
-	));
-	if ($uidvalidity <= 0 || $cached_validity !== $uidvalidity) {
+	if ($uidvalidity <= 0) {
 		throw new \RuntimeException('Il messaggio non corrisponde alla cache corrente. Sincronizza la casella e riprova.', 409);
 	}
 	$info = $client->select('INBOX');
-	if ((int) ($info['uidvalidity'] ?? 0) !== $uidvalidity) {
-		throw new \RuntimeException('La casella IMAP è cambiata. Sincronizza la casella e riprova.', 409);
-	}
+	assert_message_identity($account_id, $uid, $info['uidvalidity'] ?? 0, $uidvalidity);
 }
 
 function mark_seen($account_id, $uid, $uidvalidity) {
 	global $wpdb;
 	return $wpdb->update(messages_table(), ['seen' => 1], ['account_id' => $account_id, 'mailbox' => 'INBOX', 'uid' => $uid, 'uidvalidity' => $uidvalidity]);
+}
+
+function assert_message_identity($account_id, $uid, $server_validity, $requested_validity = null) {
+	global $wpdb;
+	$table = messages_table();
+	$stored_validity = (int) $wpdb->get_var($wpdb->prepare(
+		"SELECT uidvalidity FROM {$table} WHERE account_id = %s AND mailbox = 'INBOX' AND uid = %d",
+		$account_id,
+		$uid
+	));
+	if ($stored_validity <= 0 || $stored_validity !== (int) $server_validity
+		|| ($requested_validity !== null && (int) $requested_validity !== $stored_validity)) {
+		throw new \RuntimeException('La casella IMAP è cambiata. Sincronizza e riapri il messaggio.', 409);
+	}
 }
 
 function extract_body($raw) {
@@ -299,13 +305,17 @@ function parse_part($raw, &$result, $depth = 0) {
 
 	if (strpos($ctype, 'multipart/') === 0) {
 		if (preg_match('/boundary="?([^";]+)"?/i', $headers['content-type'], $bm)) {
-			$segments = explode('--' . $bm[1], $body);
-			foreach ($segments as $segment) {
-				$segment = trim($segment, "\r\n");
-				if ($segment === '' || $segment === '--') {
-					continue;
+			$pattern = '/(?:\A|\r\n|\n)--' . preg_quote($bm[1], '/') . '(--)?[ \t]*(?:\r\n|\n|\z)/';
+			preg_match_all($pattern, $body, $boundaries, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+			$part_start = null;
+			foreach ($boundaries as $boundary) {
+				if ($part_start !== null) {
+					parse_part(substr($body, $part_start, $boundary[0][1] - $part_start), $result, $depth + 1);
 				}
-				parse_part($segment, $result, $depth + 1);
+				if (!empty($boundary[1][0])) {
+					break;
+				}
+				$part_start = $boundary[0][1] + strlen($boundary[0][0]);
 			}
 		}
 		return;
@@ -313,7 +323,7 @@ function parse_part($raw, &$result, $depth = 0) {
 
 	$disposition = strtolower($headers['content-disposition'] ?? '');
 	$filename    = part_filename($headers);
-	if (strpos($disposition, 'attachment') === 0 || ($filename !== '' && strpos($ctype, 'text/') !== 0)) {
+	if (strpos($disposition, 'attachment') === 0 || $filename !== '') {
 		$data = decode_transfer($body, strtolower($headers['content-transfer-encoding'] ?? ''));
 		$result['attachments'][] = [
 			'filename' => $filename !== '' ? $filename : 'allegato-' . (count($result['attachments']) + 1),
@@ -339,9 +349,8 @@ function parse_part($raw, &$result, $depth = 0) {
 }
 
 function split_message($raw) {
-	$raw   = preg_replace('/\r\n/', "\n", $raw);
-	$split = preg_split('/\n\n/', $raw, 2);
-	$head  = parse_part_headers($split[0]);
+	$split = preg_split('/\r?\n\r?\n/', $raw, 2);
+	$head  = parse_part_headers(str_replace("\r\n", "\n", $split[0]));
 	$body  = $split[1] ?? '';
 	return [$head, $body];
 }

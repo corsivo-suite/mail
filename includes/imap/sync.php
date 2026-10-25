@@ -31,14 +31,12 @@ function sync_account($account_id, $limit = 80) {
 		$client->connect($account['imap_host'], $account['imap_port'], $account['imap_secure']);
 		$client->login(Accounts\imap_username($account), Accounts\imap_password($account));
 		$info = $client->select('INBOX');
+		if ($info['uidvalidity'] <= 0) {
+			throw new \RuntimeException('Il server IMAP non ha restituito una UIDVALIDITY valida.');
+		}
 		$validity_changed = $stored_validity && $stored_validity !== $info['uidvalidity'];
 		$criteria = !$validity_changed && $highest_uid ? 'UID ' . ($highest_uid + 1) . ':*' : 'ALL';
-		$uids = $client->uid_search($criteria);
-		sort($uids, SORT_NUMERIC);
-		$batch_size = max(1, min(500, (int) $limit));
-		$uids = !$validity_changed && $highest_uid
-			? array_slice(array_values(array_filter($uids, static fn($uid) => $uid > $highest_uid)), 0, $batch_size)
-			: array_slice($uids, -$batch_size);
+		$uids = sync_batch_uids($client->uid_search($criteria), $validity_changed ? 0 : $highest_uid, $limit);
 		$existing = $validity_changed ? [] : $wpdb->get_col($wpdb->prepare(
 			"SELECT uid FROM {$table} WHERE account_id = %s AND mailbox = 'INBOX'",
 			$account_id
@@ -81,6 +79,16 @@ function sync_account($account_id, $limit = 80) {
 	} finally {
 		$client->logout();
 	}
+}
+
+function sync_batch_uids($uids, $highest_uid, $limit) {
+	$uids = array_values(array_unique(array_filter(array_map('intval', $uids), function ($uid) use ($highest_uid) {
+		return $uid > $highest_uid;
+	})));
+	sort($uids, SORT_NUMERIC);
+	$limit = max(1, min(500, (int) $limit));
+	// The first sync shows recent mail; later batches must not skip any new UID.
+	return $highest_uid > 0 ? array_slice($uids, 0, $limit) : array_slice($uids, -$limit);
 }
 
 function insert_message($account_id, $uidvalidity, $message) {

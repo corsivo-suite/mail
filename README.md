@@ -104,6 +104,7 @@ wp eval-file wp-content/plugins/corsivo-mail/tests/queue-storage.php
 wp eval-file wp-content/plugins/corsivo-mail/tests/security-queue.php
 wp eval-file wp-content/plugins/corsivo-mail/tests/transport-contract.php
 wp eval-file wp-content/plugins/corsivo-mail/tests/footer-layout.php
+wp eval-file wp-content/plugins/corsivo-mail/tests/queue-lifecycle-integrity.php
 ```
 
 - `database-integrity` — engine InnoDB e colonne reali delle tre tabelle.
@@ -112,6 +113,8 @@ wp eval-file wp-content/plugins/corsivo-mail/tests/footer-layout.php
 
 Esistono anche `admin-render.php` (rendering di tutti i tab admin) e `transfer-roundtrip.php` (import/export), sempre via `wp eval-file`.
 
+Eseguire le suite database su un'installazione di test isolata: creano fixture, alterano temporaneamente opzioni e schemi e verificano anche la pulizia della coda. `queue-lifecycle-integrity` verifica completamenti tardivi, fence pendenti e retention minima delle sorgenti protette.
+
 Standalone, senza WordPress:
 
 ```sh
@@ -119,9 +122,17 @@ php wp-content/plugins/corsivo-mail/tests/crypto-early-boot.php
 php wp-content/plugins/corsivo-mail/tests/storage-plain-early-boot.php
 php wp-content/plugins/corsivo-mail/tests/schema-current-static.php
 php wp-content/plugins/corsivo-mail/tests/admin-navigation.php
+php wp-content/plugins/corsivo-mail/tests/storage-defaults.php
+php wp-content/plugins/corsivo-mail/tests/queue-input-contract.php
+php wp-content/plugins/corsivo-mail/tests/smtp-account-isolation.php
+php wp-content/plugins/corsivo-mail/tests/marketing-recipient-contract.php
+php wp-content/plugins/corsivo-mail/tests/imap-protocol.php
+php wp-content/plugins/corsivo-mail/tests/template-content-contract.php
 ```
 
 I primi due dimostrano che cifratura delle credenziali e verifica dello stato storage funzionano early-boot (fail-closed quando non c'è né costante né database, nessun caricamento di `pluggable.php`); `schema-current-static.php` impedisce la reintroduzione di installer lazy, del versioning di schema e di qualunque ritorno dei salt WordPress dentro `crypto.php`; `admin-navigation.php` verifica il gate developer della sola voce Impostazioni e la landing operativa su Email.
+
+Le altre regressioni coprono i default MySQL/MariaDB, il roundtrip dei payload `wp_mail`, l'isolamento degli account SMTP, il consenso marketing senza copie, i protocolli IMAP/MIME e il rendering di oggetti e liste. Usano fixture locali senza connessioni a server di posta.
 
 ## Configurazione
 
@@ -156,6 +167,7 @@ Gli entry point sono: intercettazione `pre_wp_mail`; funzioni PHP pubbliche in `
 | File | Responsabilità |
 |---|---|
 | `.gitignore` | Esclusioni locali e artefatti non distribuibili. |
+| `.gitattributes` | Terminatori LF per JavaScript e CSS, inclusi i checkout Windows. |
 | `.distignore` | Allowlist negativa del pacchetto distribuibile, inclusa l'esclusione dei sorgenti e delle dipendenze di build. |
 | `corsivo-mail.php` | Bootstrap early/runtime, readiness, attivazione/disattivazione e protezione fail-closed di `wp_mail`. |
 | `includes/api.php` | API pubblica durevole per enqueue, fence, cancel, status e consegna di email registrate. |
@@ -244,6 +256,13 @@ Gli entry point sono: intercettazione `pre_wp_mail`; funzioni PHP pubbliche in `
 | `tests/storage-plain-early-boot.php` | Readiness del marker plain e comportamento fail-closed early-boot. |
 | `tests/transfer-roundtrip.php` | Roundtrip di export/import delle impostazioni. |
 | `tests/transport-contract.php` | Contratto worker/PHPMailer e classificazione verificata degli esiti. |
+| `tests/storage-defaults.php` | Distinzione tra default letterali, espressioni e NULL nei metadati MySQL/MariaDB. |
+| `tests/queue-input-contract.php` | Normalizzazione dei payload `wp_mail` e policy di retention all'accodamento. |
+| `tests/queue-lifecycle-integrity.php` | Completamenti tardivi, cancellazioni pendenti e cleanup delle sorgenti protette su database. |
+| `tests/smtp-account-isolation.php` | Isolamento delle connessioni persistenti, delle credenziali e dello stato TLS tra account. |
+| `tests/marketing-recipient-contract.php` | Controlli del destinatario marketing e divieto di copie Cc/Bcc. |
+| `tests/imap-protocol.php` | Parsing FETCH/MIME, limiti del protocollo, UIDVALIDITY e backlog incrementale. |
+| `tests/template-content-contract.php` | Oggetti email come testo e liste Gutenberg annidate. |
 | `uninstall.php` | Rimozione multisite-safe di tabelle, opzioni, cron e contenuti posseduti. |
 | `changelog.txt` | Storico delle release e delle modifiche contrattuali. |
 | `corsivo-mail-0.23.1.zip` | Artefatto di release della versione indicata, non caricato dal runtime. |

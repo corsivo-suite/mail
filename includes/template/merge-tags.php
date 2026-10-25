@@ -22,6 +22,7 @@ function merge_tags($context = []) {
 }
 
 function apply_merge_tags($html, $context = [], $format = 'html') {
+	$format = $format === false ? 'text' : $format;
 	$tags = merge_tags($context);
 	$raw_keys = apply_filters('corsivo_mail_merge_tags_raw_keys', ['content'], $context);
 	$html_keys = array_filter((array) ($context['_html_keys'] ?? []), 'is_string');

@@ -4,6 +4,9 @@ if (!defined('ABSPATH')) {
 	exit(1);
 }
 
+// wp eval-file loads WordPress without the wp-admin presentation helpers.
+require_once ABSPATH . 'wp-admin/includes/template.php';
+
 $administrators = get_users([
 	'role'   => 'administrator',
 	'number' => 1,
