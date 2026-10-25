@@ -1,4 +1,6 @@
 = Unreleased — 22/10/2026 =
+* Riorganizzate le tab nelle aree Operatività, Configurazione e Aspetto; sottosezioni Invio/Coda senza smontare il form, validazione visibile e avviso modifiche non salvate. Workspace locale anche per la Posta in arrivo, senza dipendenze da altri plugin.
+* Menu operativo Email con Messaggi e Modelli, posizione coerente nella suite e permessi invariati.
 * Corretta la sincronizzazione IMAP incrementale per non saltare messaggi quando il backlog supera il batch; lettura, allegati e cancellazione verificano UIDVALIDITY per evitare operazioni su UID riutilizzati.
 * Separati i metadati FETCH dal contenuto dei messaggi, così oggetti e header ricevuti non possono alterare UID, flag o data del messaggio indicizzato.
 * Corretti rimozione account SMTP, espansione ripetuta dei merge tag e reinvii dopo consegna SMTP parziale; aggiunti contratti per HTML esplicito e oggetti testuali.

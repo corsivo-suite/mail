@@ -15,6 +15,7 @@ namespace {
 	$removed_submenus = [];
 	$submenu = [];
 	$assertions = 0;
+	function __($text, $domain = '') { return $text; }
 
 	function add_action($hook, $callback, $priority = 10, $accepted_args = 1) {
 		global $actions;
@@ -116,6 +117,8 @@ namespace {
 
 	$capabilities = ['manage_options' => true];
 	corsivo_mail_reset_menu_state(true);
+	corsivo_mail_navigation_assert($registered_menus['corsivo-mail']['menu_title'] === 'Email', 'The operational email menu is not named Email.');
+	corsivo_mail_navigation_assert($registered_menus['corsivo-mail']['position'] === 31, 'The email menu is outside the operational group.');
 	\CorsivoMail\Settings\hide_developer_settings_menu();
 	$slugs = corsivo_mail_visible_submenu_slugs();
 	corsivo_mail_navigation_assert(!in_array('corsivo-mail', $slugs, true), 'Settings remain visible to a non-developer.');

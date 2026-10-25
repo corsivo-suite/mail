@@ -16,6 +16,7 @@ add_action('admin_menu', __NAMESPACE__ . '\\reorder_menu', 999);
 add_action('admin_menu', __NAMESPACE__ . '\\hide_developer_settings_menu', PHP_INT_MAX);
 add_action('admin_init', __NAMESPACE__ . '\\handle_post');
 add_action('admin_enqueue_scripts', __NAMESPACE__ . '\\enqueue_settings_ui');
+add_action('admin_enqueue_scripts', __NAMESPACE__ . '\\enqueue_workspace');
 
 const SETTINGS_UI_SCRIPT_DEPENDENCIES = [
 	'wp-element',
@@ -77,6 +78,17 @@ function settings_ui_config($tab) {
 	return apply_filters('corsivo_mail_settings_ui_config', $config, $tab);
 }
 
+function enqueue_workspace($hook) {
+	$page = isset($_GET['page']) ? sanitize_key($_GET['page']) : '';
+	if (!in_array($page, ['corsivo-mail', 'corsivo-mail-inbox'], true) || strpos((string) $hook, 'corsivo-mail') === false) {
+		return;
+	}
+	foreach (['admin-workspace.css', 'admin-workspace-layout.css'] as $file) {
+		wp_enqueue_style('corsivo-mail-' . basename($file, '.css'), CORSIVO_MAIL_URL . 'assets/' . $file, [], (string) filemtime(CORSIVO_MAIL_DIR . 'assets/' . $file));
+	}
+	wp_enqueue_script('corsivo-mail-workspace', CORSIVO_MAIL_URL . 'assets/admin-workspace.js', [], (string) filemtime(CORSIVO_MAIL_DIR . 'assets/admin-workspace.js'), true);
+}
+
 function enqueue_settings_ui($hook) {
 	$page = isset($_GET['page']) ? sanitize_key($_GET['page']) : '';
 	$tab = current_tab();
@@ -123,13 +135,13 @@ function enqueue_settings_ui($hook) {
 
 function register_menu() {
 	add_menu_page(
-		'Mail',
-		'Mail',
+		__('Email', 'corsivo-mail'),
+		__('Email', 'corsivo-mail'),
 		'manage_options',
 		'corsivo-mail',
 		__NAMESPACE__ . '\\render_page',
 		'dashicons-email-alt',
-		26
+		31
 	);
 
 	add_submenu_page('corsivo-mail', 'Impostazioni', 'Impostazioni', 'manage_options', 'corsivo-mail', __NAMESPACE__ . '\\render_page');
@@ -386,37 +398,50 @@ function redirect_with_notice($tab, $notice) {
 	exit;
 }
 
+function workspace_groups() {
+	return [
+		'operations' => ['label' => 'Operatività', 'sections' => ['queue' => 'Coda', 'log' => 'Log invii', 'test' => 'Invia test', 'diagnostics' => 'Stato']],
+		'configuration' => ['label' => 'Configurazione', 'sections' => ['general' => 'Invio', 'general#queue-settings' => 'Coda e conservazione', 'accounts' => 'Account SMTP', 'groups' => 'Gruppi destinatari', 'integrations' => 'Moduli', 'transfer' => 'Esporta / Importa']],
+		'appearance' => ['label' => 'Aspetto', 'sections' => ['style' => 'Stile', 'layout' => 'Modelli', 'footer' => 'Footer']],
+	];
+}
+
+function workspace_url($section) {
+	if ($section === 'layout' || $section === 'footer') {
+		return admin_url('edit.php?post_type=' . ($section === 'layout' ? Template\TEMPLATE_TYPE : Template\FOOTER_TYPE));
+	}
+	return admin_url('admin.php?page=corsivo-mail&tab=' . $section);
+}
+
 function render_page() {
 	$tab = current_tab();
+	$groups = workspace_groups();
+	$active_group = 'configuration';
+	foreach ($groups as $key => $group) {
+		if (isset($group['sections'][$tab])) {
+			$active_group = $key;
+		}
+	}
 	?>
-	<div class="wrap">
+	<div class="wrap corsivo-admin-workspace<?php echo $active_group === 'operations' ? ' corsivo-admin-workspace--wide' : ''; ?>">
 		<h1>Mail</h1>
 		<?php render_notice(); ?>
-		<h2 class="nav-tab-wrapper">
-			<?php
-			$tabs = [
-				'general'  => ['label' => 'Generali'],
-				'style'    => ['label' => 'Stile'],
-				'accounts' => ['label' => 'Account SMTP'],
-				'queue'    => ['label' => 'Coda'],
-				'log'      => ['label' => 'Log invii'],
-				'diagnostics' => ['label' => 'Stato'],
-				'integrations' => ['label' => 'Moduli'],
-				'test'     => ['label' => 'Invia test'],
-				'groups'   => ['label' => 'Gruppi destinatari'],
-				'transfer' => ['label' => 'Esporta / Importa'],
-				'layout'   => ['label' => 'Layout', 'url' => admin_url('edit.php?post_type=' . Template\TEMPLATE_TYPE)],
-				'footer'   => ['label' => 'Footer', 'url' => admin_url('edit.php?post_type=' . Template\FOOTER_TYPE)],
-			];
-			foreach ($tabs as $slug => $meta) {
-				$external = isset($meta['url']);
-				$url      = $external ? $meta['url'] : admin_url('admin.php?page=corsivo-mail&tab=' . $slug);
-				$active   = (!$external && $tab === $slug) ? ' nav-tab-active' : '';
-				echo '<a href="' . esc_url($url) . '" class="nav-tab' . $active . '">' . esc_html($meta['label']) . '</a>';
-			}
-			?>
-		</h2>
+		<nav class="corsivo-admin-workspace__groups" aria-label="Aree email">
+			<?php foreach ($groups as $key => $group) : ?>
+				<a class="corsivo-admin-workspace__group" <?php echo $key === $active_group ? 'aria-current="page"' : ''; ?> href="<?php echo esc_url(workspace_url($key === $active_group ? $tab : array_key_first($group['sections']))); ?>"><?php echo esc_html($group['label']); ?></a>
+			<?php endforeach; ?>
+		</nav>
+		<div class="corsivo-admin-workspace__layout">
+		<nav class="corsivo-admin-workspace__sidebar" aria-label="<?php echo esc_attr($groups[$active_group]['label']); ?>">
+			<?php foreach ($groups[$active_group]['sections'] as $key => $label) : ?>
+				<a class="corsivo-admin-workspace__section" <?php echo $tab === $key ? 'aria-current="page"' : ''; ?> <?php echo $tab === 'general' && strpos($key, 'general') === 0 ? 'data-workspace-link="' . ($key === 'general' ? 'sending' : 'queue-settings') . '"' : ''; ?> href="<?php echo esc_url(workspace_url($key === 'general' ? 'general#sending' : $key)); ?>"><?php echo esc_html($label); ?></a>
+			<?php endforeach; ?>
+		</nav>
+		<div class="corsivo-admin-workspace__content">
 		<?php
+		if ($tab !== 'general') {
+			echo '<h2>' . esc_html($groups[$active_group]['sections'][$tab]) . '</h2>';
+		}
 		if ($tab === 'general') {
 			render_general_tab();
 		} elseif ($tab === 'style') {
@@ -439,6 +464,7 @@ function render_page() {
 			render_test_tab();
 		}
 		?>
+		</div></div>
 	</div>
 	<?php
 }
@@ -502,6 +528,8 @@ function render_general_tab() {
 	<form method="post">
 		<?php wp_nonce_field('corsivo_mail_settings'); ?>
 		<input type="hidden" name="corsivo_mail_action" value="save_general">
+		<section id="corsivo-mail-sending" data-workspace-panel="sending">
+		<h2>Invio</h2>
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row">Template guscio di default</th>
@@ -526,6 +554,11 @@ function render_general_tab() {
 				<th scope="row">Wrapping wp_mail</th>
 				<td><label><input type="checkbox" name="options[wrap_wp_mail]" value="1" <?php checked($o['wrap_wp_mail']); ?>> Avvolgi ogni wp_mail nel layout di default</label></td>
 			</tr>
+		</table>
+		</section>
+		<section id="corsivo-mail-queue-settings" data-workspace-panel="queue-settings">
+		<h2>Coda e conservazione</h2>
+		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row">Coda di invio</th>
 				<td>
@@ -570,13 +603,16 @@ function render_general_tab() {
 					<p class="description">Il log storico degli invii (tab "Log invii") viene ripulito oltre questa soglia.</p></td>
 			</tr>
 		</table>
+		</section>
 		<?php submit_button('Salva impostazioni'); ?>
 	</form>
+	<div data-workspace-extra="queue-settings">
 	<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
 		<?php wp_nonce_field('corsivo_mail_rotate_cron_key'); ?>
 		<input type="hidden" name="action" value="corsivo_mail_rotate_cron_key">
 		<?php submit_button('Rigenera chiave cron', 'secondary', 'submit', false); ?>
 	</form>
+	</div>
 	<?php
 }
 

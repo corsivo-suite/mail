@@ -33,7 +33,7 @@ function register_page() {
 }
 
 function render_page() {
-	echo '<div class="wrap"><h1>Posta in arrivo</h1><div id="corsivo-mail-inbox-app"></div></div>';
+	echo '<div class="wrap corsivo-admin-workspace corsivo-admin-workspace--wide"><h1>Posta in arrivo</h1><div class="corsivo-admin-workspace__layout corsivo-admin-workspace__layout--single"><div class="corsivo-admin-workspace__content"><div id="corsivo-mail-inbox-app"></div></div></div></div>';
 }
 
 function inbox_build_manifest() {

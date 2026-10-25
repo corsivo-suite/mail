@@ -16,11 +16,11 @@ add_action('init', __NAMESPACE__ . '\\register_post_types');
 function register_post_types() {
 	register_post_type(TEMPLATE_TYPE, [
 		'labels' => [
-			'name'          => 'Layout',
-			'singular_name' => 'Layout',
-			'add_new_item'  => 'Nuovo layout',
-			'edit_item'     => 'Modifica layout',
-			'menu_name'     => 'Layout',
+			'name'          => __('Modelli', 'corsivo-mail'),
+			'singular_name' => __('Modello', 'corsivo-mail'),
+			'add_new_item'  => __('Nuovo modello', 'corsivo-mail'),
+			'edit_item'     => __('Modifica modello', 'corsivo-mail'),
+			'menu_name'     => __('Modelli', 'corsivo-mail'),
 		],
 		'public'          => false,
 		'show_ui'         => true,

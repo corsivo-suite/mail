@@ -15,11 +15,11 @@ add_action('init', __NAMESPACE__ . '\\register');
 function register() {
 	register_post_type(TYPE, [
 		'labels' => [
-			'name'          => 'Email',
+			'name'          => __('Messaggi', 'corsivo-mail'),
 			'singular_name' => 'Email',
 			'add_new_item'  => 'Nuova email',
 			'edit_item'     => 'Modifica email',
-			'menu_name'     => 'Email',
+			'menu_name'     => __('Messaggi', 'corsivo-mail'),
 		],
 		'public'          => false,
 		'show_ui'         => true,

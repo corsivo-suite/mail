@@ -1,5 +1,9 @@
 # Corsivo Mail
 
+La pagina amministrativa usa tre aree del workspace Corsivo: **Operatività** (Coda, Log invii, Invia test, Stato), **Configurazione** (Invio, Coda e conservazione, Account SMTP, Gruppi destinatari, Moduli, Esporta / Importa) e **Aspetto** (Stile, Modelli, Footer). Le sezioni di Invio e Coda condividono il form originale: il cambio di pannello conserva i campi e i valori, mentre la validazione apre il pannello che contiene il primo errore. L'avviso del browser protegge le modifiche non salvate. URL, azioni POST e accesso agli editor nativi restano invariati; la Posta in arrivo usa il contenitore ampio senza una seconda sidebar.
+
+`assets/admin-workspace.css` è una copia locale del foundation `admin-workspace/style.css` di `wp-admin-ui`; adattamenti e navigazione sono in `admin-workspace-layout.css` e `admin-workspace.js`. Non esistono dipendenze runtime da altri plugin. La shell PHP riusa i bundle React esistenti senza ricompilazione. Verifica DOM: `node tests/workspace-navigation.cjs <percorso-al-modulo-jsdom>`.
+
 Infrastruttura email della suite Corsivo: coda di invio durevole, account SMTP multipli con credenziali cifrate, template Gutenberg, log operativo e trasporto condiviso per gli altri plugin della famiglia.
 
 ## Scopo
@@ -121,7 +125,7 @@ I primi due dimostrano che cifratura delle credenziali e verifica dello stato st
 
 ## Configurazione
 
-- **Navigazione amministrativa.** Il menu `Impostazioni` è visibile solo agli utenti con `manage_corsivo_developer_tools`; l'URL diretto continua a usare `manage_options` e il menu principale Mail apre Email, indipendentemente dalla presenza del modulo IMAP.
+- **Navigazione amministrativa.** Il menu principale `Email` (posizione 31) apre `Messaggi`, per gli invii manuali e automatici; seguono Posta in arrivo (modulo opzionale), Modelli, Footer e Impostazioni. Il menu `Impostazioni` rimane visibile solo agli utenti con `manage_corsivo_developer_tools`; la pagina diretta continua a richiedere `manage_options`. Tutte le voci appartengono a Mail e funzionano senza altri plugin Corsivo.
 - **Account.** SMTP multipli con preset (Gmail, Aruba, OVH, Microsoft 365, Brevo, SendGrid, ecc.), mittente e account predefinito; credenziali cifrate al salvataggio, mai riproposte in chiaro. IMAP opzionale per account.
 - **Coda.** `use_queue`, batch size (default 20), retry massimi (3), pausa tra invii, minuti di lock (10), retention coda (30 giorni) e log (90).
 - **Trasporto.** `wrap_wp_mail` per il wrapping del layout, `disable_sending` come kill switch globale.
@@ -219,7 +223,7 @@ Gli entry point sono: intercettazione `pre_wp_mail`; funzioni PHP pubbliche in `
 | `assets/settings.css` | Layout scoped condiviso dalle isole React e dai fallback server-rendered. |
 | `assets/newsletter-editor.js` | UI editor del blocco newsletter. |
 | `assets/newsletter.js` | Submit e feedback frontend del blocco di iscrizione. |
-| `tests/admin-navigation.php` | Gate standalone della voce Impostazioni e landing del menu principale su Email. |
+| `tests/admin-navigation.php` | Gate standalone della voce Impostazioni e landing del menu principale su Messaggi. |
 | `tests/admin-render.php` | Smoke del rendering delle schermate amministrative. |
 | `tests/editor-assets.php` | Gate statico del bundle editor e assenza di import privati a runtime. |
 | `tests/editor-enqueue-smoke.php` | Smoke del wiring build/fallback, dipendenze, configurazione e RTL. |
