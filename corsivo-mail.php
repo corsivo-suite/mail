@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Corsivo Mail
  * Description: Motore email per WordPress: connessioni SMTP multi-account, coda di invio, template email costruiti con l'editor a blocchi e wrapping automatico di wp_mail in un layout stilizzato.
- * Version: 0.23.4
+ * Version: 0.23.5
  * Update URI: https://www.corsivo.dev/plugins/corsivo-mail
  * Requires at least: 6.6
  * Requires PHP: 8.1
@@ -18,7 +18,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
-define('CORSIVO_MAIL_VERSION', '0.23.4');
+define('CORSIVO_MAIL_VERSION', '0.23.5');
 define('CORSIVO_MAIL_FILE', __FILE__);
 define('CORSIVO_MAIL_DIR', plugin_dir_path(__FILE__));
 define('CORSIVO_MAIL_URL', plugin_dir_url(__FILE__));

@@ -1,3 +1,7 @@
+= 0.23.5 - 20/12/2026 =
+* Checkout 0.5.2 riceve conferma dell’accodamento e della riapertura manuale di un invio fallito.
+* La coda riconosce le email di Checkout 0.5.2 già accettate prima di un’interruzione. Gli invii espliciti successivi e le email amministrative rimangono distinti.
+
 = Unreleased — 25/10/2026 =
 * Riorganizzate le tab nelle aree Operatività, Configurazione e Aspetto; sottosezioni Invio/Coda senza smontare il form, validazione visibile e avviso modifiche non salvate. Workspace locale anche per la Posta in arrivo, senza dipendenze da altri plugin.
 * Menu operativo Email con Messaggi e Modelli, posizione coerente nella suite e permessi invariati.

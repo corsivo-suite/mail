@@ -76,7 +76,12 @@ function maybe_enqueue($short, $atts) {
 		return $short;
 	}
 
+	$idempotency_key = (string) ($atts['corsivo_mail_idempotency_key'] ?? '');
 	$queued = Queue\enqueue([
+		'idempotency_key' => $idempotency_key,
+		'idempotency_fingerprint' => $idempotency_key === '' ? '' : hash('sha256', serialize([
+			'wp_mail', $idempotency_key, $atts['to'] ?? '', $atts['subject'] ?? '', $atts['message'] ?? '', $atts['headers'] ?? [], $account['id'] ?? '',
+		])),
 		'to'          => $atts['to'] ?? '',
 		'subject'     => $atts['subject'] ?? '',
 		'message'     => $atts['message'] ?? '',
@@ -106,6 +111,9 @@ function maybe_enqueue($short, $atts) {
 		return false;
 	}
 
+	if ($idempotency_key !== '') {
+		Queue\dispatch_action('corsivo_mail_queue_accepted', (int) $queued, hash('sha256', $idempotency_key));
+	}
 	if (function_exists('CorsivoMail\\Log\\audit')) {
 		\CorsivoMail\Log\record('queued', $atts['to'] ?? '', $atts['subject'] ?? '', '', [
 			'event' => 'queued',

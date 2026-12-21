@@ -44,7 +44,9 @@ Account SMTP/IMAP in un'option dedicata con password cifrate; impostazioni in `c
 3. **Guardie.** Prima del trasporto: fence della sorgente (`corsivo_mail_queue_source_guard_{source_type}` deve autorizzare le righe con guard obbligatoria), consenso marketing rivalutato al momento dell'invio per `message_type = marketing` (un solo destinatario, altrimenti soppressione).
 4. **Trasporto.** La riga passa a `transmitting` (`transport_started_at` valorizzato, fence su `cancel_requested`), poi `wp_mail` parte con l'account SMTP della riga via PHPMailer.
 5. **Esito.** Solo un esito confermato dal trasporto chiude la riga come `sent` (payload azzerati). Un fallimento segnalato viene ritentato con backoff esponenziale e jitter fino a `max_attempts`, poi `failed`. Un esito non verificabile dopo l'avvio del trasporto — eccezione, worker morto a metà — termina come `delivery_unknown`: mai retry cieco di un invio che potrebbe essere partito. `sent` significa "il trasporto ha accettato", non "la casella ha consegnato".
-6. **Terminale.** Ogni chiusura (`sent`, `failed`, `cancelled`, `delivery_unknown`) emette `corsivo_mail_queue_terminal` con l'identità della sorgente, così Bookings e Members riconciliano il proprio stato.
+6. **Terminale.** Ogni chiusura (`sent`, `failed`, `cancelled`, `delivery_unknown`) emette `corsivo_mail_queue_terminal` con l'identità della sorgente, così Bookings, Members e Checkout riconciliano il proprio stato.
+
+Con Checkout 0.5.2 o successivo i messaggi senza allegati usano una chiave per ordine, canale e invio. Sulla coda di `wp_mail`, `corsivo_mail_queue_accepted` comunica ID della riga e digest della chiave dopo l'accodamento o il riuso della riga. L'azione `corsivo_mail_queue_requeued` comunica alla sorgente la riapertura manuale di una riga fallita. Nessuna delle due azioni garantisce la consegna al trasporto.
 
 Il recupero delle righe stantie gira a ogni ciclo: `sending` scadute tornano `pending` (o `failed` con `worker_died` a tentativi esauriti), `transmitting` scadute diventano `delivery_unknown`, le richieste di cancellazione della sorgente vengono onorate.
 

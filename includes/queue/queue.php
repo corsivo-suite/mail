@@ -387,11 +387,21 @@ function requeue_one($id) {
 	if (!runtime_ready()) {
 		return false;
 	}
-	return $wpdb->update(
+	$updated = $wpdb->update(
 		table_name(),
 		['status' => 'pending', 'attempts' => 0, 'error' => null, 'error_code' => '', 'locked_at' => null, 'lock_token' => '', 'transport_started_at' => null, 'scheduled_at' => current_time('mysql'), 'completed_at' => null, 'cancel_requested' => 0],
 		['id' => (int) $id, 'status' => 'failed']
 	);
+	if ($updated === 1 && has_action('corsivo_mail_queue_requeued')) {
+		$source = $wpdb->get_row($wpdb->prepare(
+			'SELECT source_type, source_id FROM ' . table_name() . ' WHERE id = %d',
+			(int) $id
+		), ARRAY_A);
+		if ($source && (int) $source['source_id'] > 0) {
+			dispatch_action('corsivo_mail_queue_requeued', ['queue_id' => (int) $id] + $source);
+		}
+	}
+	return $updated;
 }
 
 function fence_queued_for_source($id, $source_type, $source_id) {
